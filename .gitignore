@@ -1,0 +1,7 @@
+chave.jks
+build/
+*.apk
+*.idsig
+test/*.png
+test/classes/
+__pycache__/

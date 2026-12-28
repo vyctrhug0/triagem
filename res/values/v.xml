@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Triagem</string>
+    <color name="ic_bg">#14211F</color>
+    <style name="App" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#14211F</item>
+        <item name="android:navigationBarColor">#14211F</item>
+        <item name="android:windowBackground">@color/ic_bg</item>
+    </style>
+</resources>
