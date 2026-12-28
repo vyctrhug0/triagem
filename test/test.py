@@ -18,8 +18,10 @@ ready(){window.__ready=1},version:()=>'{"versao":'+(ss.getItem('ver')||2)+',"nov
 async def main():
     async with async_playwright() as p:
         b=await p.chromium.launch(); c=await b.new_context(viewport=dict(width=384,height=780),device_scale_factor=2,has_touch=True)
-        pg=await c.new_page(); errs=[]; pg.on('pageerror',lambda e:errs.append(str(e))); pg.on('console',lambda m:errs.append(m.text) if m.type=='error' else None)
-        await pg.add_init_script(MOCK); url=pathlib.Path('app/index.html').resolve().as_uri()
+        pg=await c.new_page(); errs=[]; pg.on('pageerror',lambda e:errs.append(str(e))); pg.on('console',lambda m:errs.append(m.text) if m.type=='error' and 'favicon' not in m.location.get('url','') else None)
+        await pg.add_init_script(MOCK); url='http://triagem.test/index.html'
+        # origem http: em file:// o sessionStorage do Chrome some de vez em quando ao recarregar
+        await c.route('http://triagem.test/**',lambda r:r.fulfill(path=pathlib.Path('app')/r.request.url.split('/')[-1]) if 'favicon' not in r.request.url else r.fulfill(status=204))
         await pg.goto(url); w=lambda:pg.wait_for_timeout(250); ev=pg.evaluate; shot=lambda n:pg.screenshot(path=f'test/{n}.png')
         ok=lambda n,v:print('OK  ' if v else 'FALHA',n)
         async def swipe(dx,dy):
