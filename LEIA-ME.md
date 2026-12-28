@@ -15,6 +15,14 @@ Para publicar uma mudança na interface:
 
 Mudanças em `src/`, `res/` ou `AndroidManifest.xml` exigem um APK novo: aumente `android:versionCode`, `Updater.NATIVE` e `minNativo`, e rode `./build.sh`.
 
+## Fotos repetidas (`app/similar.js`)
+
+- **Mesma cena:** até 2 minutos entre fotos e 10 minutos no total, com imagem parecida.
+- **Cópia da mesma foto:** qualquer data, com critério quase idêntico.
+- **Fora da análise:** vídeos, capturas de tela, documentos com texto e imagens lisas.
+- **Melhor foto:** nitidez, luz e tamanho do arquivo. Fotos de obras ou marcadas como "manter" nunca são apagadas.
+- Ao mudar o cálculo, aumente `V` para refazer a análise.
+
 ## Segurança
 
 - A interface tem a rede bloqueada. Só `Updater.java` acessa a internet, e apenas para baixar deste repositório.

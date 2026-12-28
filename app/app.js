@@ -28,8 +28,10 @@ const soma = l => l.reduce((a, m) => a + m.size, 0);
    tags:  chave -> [obraId, nome, tamanho]   (protegidas)
    kept:  chave -> 1                         (ja decididas: manter)
    queue: chave -> [nome, tamanho]           (marcadas para apagar)
-   log:   chave -> {n, s, t}                 (enviadas por este app para a lixeira) */
-let S = { v: 1, obras: [], tags: {}, kept: {}, queue: {}, log: {} };
+   log:   chave -> {n, s, t}                 (enviadas por este app para a lixeira)
+   an:    analise de repetidas: f assinatura, q qualidade, p pares ja comparados
+   best:  chave -> 1                         (escolhida por voce como a melhor) */
+let S = { v: 1, obras: [], tags: {}, kept: {}, queue: {}, log: {}, an: null, best: {} };
 let blocked = false;      // estado ilegivel: nao grava por cima
 let media = [], byKey = new Map(), tagIdx = new Map();
 let scr = { name: 'load' }, hist = [], saveT = 0;
@@ -90,7 +92,8 @@ function ingest(rows) {
   }
   // O que voltou a aparecer na galeria nao esta mais na lixeira; o que passou de 30 dias, o Android ja apagou.
   for (const k in S.log) if (byKey.has(k) || Date.now() - S.log[k].t > 30 * DAY) delete S.log[k];
-  save();
+  if (Android.perm() === 'full') pruneAn();
+  save(); analyze();
 }
 let scanning = false;
 function scan() { if (!scanning) { scanning = true; Android.scan(); } }
@@ -100,6 +103,7 @@ function onScan(err) {
   ingest(JSON.parse(Android.takeScan()));
   if (['load', 'perm', 'erro'].includes(scr.name)) scr = { name: 'home' };
   if (scr.name === 'review' && !queueList().length) scr = { name: 'home' };
+  if (scr.name === 'dup' && !scr.off && AN.done && !dupGroups().length) scr = { name: 'home' };
   if (scr.name === 'trash' && !trashList().length) scr = { name: 'home' };
   if (scr.name === 'deck') deckRefresh();
   draw();
@@ -133,6 +137,151 @@ function photo(box, m) {
   });
 }
 
+/* ---------- fotos repetidas ---------- */
+const AN = { on: false, done: false, n: 0, total: 0, again: false, groups: [] };
+const raw = (key, size) => new Promise(ok => { waits.set(++tok, ok); Android.thumb(key, size, tok); });
+const img = async (key, size) => { const u = await raw(key, size); return u ? Sim.load(u) : null; };
+const anKey = m => m.key + ':' + m.size.toString(36); // foto editada muda de tamanho e e refeita
+const pairKey = (a, b) => a < b ? a + '|' + b : b + '|' + a;
+function pruneAn() {
+  if (!S.an || S.an.v !== Sim.V) S.an = { v: Sim.V, f: {}, q: {}, p: {} };
+  const ok = new Set(media.map(anKey));
+  for (const t of ['f', 'q']) for (const k in S.an[t]) if (!ok.has(k)) delete S.an[t][k];
+  for (const k in S.an.p) if (!k.split('|').every(x => ok.has(x))) delete S.an.p[k];
+  for (const k in S.best) if (!byKey.has(k)) delete S.best[k];
+}
+// Capturas de tela ficam de fora: telas parecidas costumam ter conteudo diferente.
+const eligible = () => media.filter(m => !m.vid && m.cat !== 'tela');
+// Espera enquanto voce usa a triagem, abre uma foto ou sai do app.
+async function idle() { while (document.hidden || job || scr.name === 'deck' || $('#view')) await new Promise(r => setTimeout(r, 400)); }
+async function pool(list, n, fn) { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < list.length) { const x = list[i++]; await idle(); await fn(x); } })); }
+
+async function analyze() {
+  if (AN.on) { AN.again = true; return; }
+  AN.on = true;
+  try {
+    do {
+      AN.again = false; AN.done = false;
+      if (!S.an) S.an = { v: Sim.V, f: {}, q: {}, p: {} };
+      const all = eligible().sort(ORD.new), todo = all.filter(m => !S.an.f[anKey(m)]);
+      AN.total = all.length; AN.n = all.length - todo.length; progress();
+      let c = 0;
+      await pool(todo, 3, async m => {
+        const i = await img(m.key, 256);
+        S.an.f[anKey(m)] = i ? Sim.feature(i) : '-';
+        AN.n++; if (++c % 25 === 0) progress(); if (c % 200 === 0) save();
+      });
+      const g = await cluster(all.slice().reverse());
+      AN.groups = g; save();
+    } while (AN.again);
+    AN.done = true;
+  } catch (e) { console.warn(e); AN.fail = true; }
+  AN.on = false; progress();
+  if (!$('#layer').firstChild && !job && (scr.name === 'home' || scr.name === 'dup')) redraw();
+}
+async function cluster(list) { // da mais antiga para a mais nova
+  const A = [], bands = new Map(), fineC = new Map(), P = S.an.p;
+  const fine = async m => {
+    if (!fineC.has(m.key)) { fineC.set(m.key, img(m.key, 256).then(i => i && Sim.fine(i))); if (fineC.size > 300) fineC.delete(fineC.keys().next().value); }
+    return fineC.get(m.key);
+  };
+  const score = async (a, b) => {
+    const k = pairKey(anKey(a), anKey(b));
+    if (P[k] === undefined) { await idle(); const x = await fine(a), y = await fine(b); P[k] = x && y ? Math.round(Sim.match(x, y) * 100) : 0; }
+    return P[k] / 100;
+  };
+  const groups = []; let open = [], t = performance.now();
+  for (const m of list) {
+    const f = S.an.f[anKey(m)]; if (!f || f === '-') continue;
+    if (performance.now() - t > 30) { await new Promise(r => setTimeout(r)); t = performance.now(); }
+    const s = Sim.parse(f); let g = null;
+    // Mesma cena: ate 2 min da ultima foto do grupo e 10 min da primeira. Compara sempre com a primeira, para o grupo nao ir derivando.
+    open = open.filter(o => m.date - o.last <= 12e4 && m.date - o.lead.date <= 6e5);
+    for (const o of open) if (Sim.near(o.sig, s) && await score(o.lead, m) >= Sim.NEAR) { g = o; break; }
+    // Copia da mesma foto (WhatsApp, download): vale em qualquer data, com criterio bem mais rigido.
+    if (!g) {
+      const seen = new Set();
+      find: for (const b of s.bands) for (const c of bands.get(b) || []) {
+        if (seen.has(c)) continue; seen.add(c);
+        if (Sim.same(c.sig, s) && await score(c.m, m) >= Sim.SAME) { g = c.g; break find; }
+      }
+      if (g) g.all.push(m);
+    } else { g.all.push(m); g.last = m.date; }
+    if (!g) { g = { lead: m, sig: s, last: m.date, all: [m] }; open.push(g); groups.push(g); }
+    const e = { m, sig: s, g }; s.bands.forEach(b => { const l = bands.get(b); if (!l) bands.set(b, [e]); else if (l.length < 60) l.push(e); });
+  }
+  const multi = groups.filter(g => g.all.length > 1);
+  await pool(multi.flatMap(g => g.all).filter(m => !S.an.q[anKey(m)]), 3, async m => {
+    const i = await img(m.key, 1080); S.an.q[anKey(m)] = i ? Sim.quality(i).map(x => +x.toFixed(3)) : [-1, 0];
+  });
+  return multi.map(g => g.all.map(m => m.key));
+}
+/* Grupos prontos para mostrar. Sempre sobra pelo menos uma foto: a melhor nunca entra em "out". */
+function dupGroups() {
+  const res = [];
+  for (const keys of AN.groups) {
+    const l = keys.map(k => byKey.get(k)).filter(m => m && !queued(m) && S.an.q[anKey(m)] && S.an.q[anKey(m)][0] >= 0);
+    if (l.length < 2) continue;
+    const big = Math.max(...l.map(m => m.size)), q = m => S.an.q[anKey(m)];
+    const val = m => q(m)[0] - 4 * q(m)[1] + .5 * Math.log(m.size / big) + (m.cat === 'cam' ? .05 : 0);
+    const s = l.slice().sort((a, b) => (S.best[b.key] || 0) - (S.best[a.key] || 0) || val(b) - val(a) || b.date - a.date), best = s[0], sec = s[1];
+    const safe = m => m === best || !!S.kept[m.key] || !!tagOf(m), out = s.filter(m => !safe(m));
+    if (!out.length) continue;
+    const dq = q(best)[0] - q(sec)[0], dl = q(sec)[1] - q(best)[1];
+    const why = S.best[best.key] ? 'Escolhida por você' : best.size > sec.size * 1.8 && Math.abs(dq) < .5 ? 'Arquivo de maior qualidade' : dq > .12 ? 'Mais nítida' : dl > .02 ? 'Melhor luz' : 'Praticamente iguais';
+    res.push({ best, list: s, out, why, date: Math.max(...l.map(m => m.date)) });
+  }
+  return res.sort((a, b) => b.date - a.date);
+}
+const pct = () => AN.total ? Math.floor(100 * AN.n / AN.total) : 0;
+function dupText() {
+  if (AN.fail) return 'A análise parou. Reabra o app para continuar';
+  if (!AN.done) return AN.n < AN.total ? `Analisando ${num(AN.n)} de ${num(AN.total)} fotos` : 'Comparando as fotos';
+  const g = dupGroups(); return g.length ? (g.length === 1 ? '1 grupo' : num(g.length) + ' grupos') + ' para limpar' : 'Nenhuma foto repetida';
+}
+function progress() { const t = $('#dupt'); if (t) t.textContent = dupText(); const p = $('#dupp'); if (p) { p.hidden = AN.done; p.firstChild.style.width = pct() + '%'; } }
+function dup(el) {
+  const off = scr.off = scr.off || {}; const gs = AN.done || AN.groups.length ? dupGroups() : [];
+  const outs = () => gs.filter(g => !off[g.best.key]).flatMap(g => g.out);
+  if (!gs.length) {
+    el.innerHTML = head('Fotos repetidas', '') + `<div class="empty" style="margin:auto"><b id="dupt">${dupText()}</b>${AN.done ? 'Fotos novas são analisadas quando você abre o app.' : 'Deixe o app aberto nesta tela. Só a primeira vez demora.'}<div class="prog" id="dupp"><i style="width:${pct()}%"></i></div></div>`;
+    return on(el, { back });
+  }
+  el.innerHTML = head('Fotos repetidas', gs.length === 1 ? '1 grupo' : num(gs.length) + ' grupos') +
+    `<div class="body"><p class="note" style="padding-top:14px">A foto com borda verde fica. As outras vão para a lixeira. Toque em qualquer uma para ver de perto ou trocar a escolha. Em fotos de pessoas, confira os rostos: o app não percebe olhos fechados.</p></div>
+    <div class="foot"><button class="btn del" data-a="go"></button></div>`;
+  const body = el.querySelector('.body'), btn = el.querySelector('.foot .btn');
+  const foot = () => { const o = outs(); btn.disabled = !o.length; btn.textContent = o.length ? `Deixar só as melhores e apagar ${num(o.length)} · ${mb(soma(o))}` : 'Nada selecionado'; };
+  const seen = new IntersectionObserver(es => es.forEach(e => {
+    if (!e.isIntersecting) return; seen.unobserve(e.target);
+    thumb(e.target.dataset.k, 256).then(u => { if (u) { const i = new Image(); i.alt = ''; i.src = u; e.target.prepend(i); } });
+  }), { root: body, rootMargin: '300px' });
+  const end = document.createElement('div'); end.style.height = '1px'; body.append(end); let n = 0;
+  const more = () => {
+    gs.slice(n, n + 25).forEach(g => {
+      const s = document.createElement('section'); s.className = 'grp' + (off[g.best.key] ? ' off' : '');
+      s.innerHTML = `<div class="gh"><span><b>${dia(g.date)}</b><small>${g.why}</small></span><button data-g="1"></button></div><div class="strip"></div>`;
+      const t = s.querySelector('[data-g]'), lab = () => { t.textContent = off[g.best.key] ? 'Limpar este grupo' : 'Pular grupo'; }; lab();
+      t.onclick = () => { off[g.best.key] = !off[g.best.key]; s.classList.toggle('off', off[g.best.key]); lab(); foot(); };
+      g.list.forEach(m => {
+        const c = document.createElement('button'), stays = !g.out.includes(m); c.className = 'cell' + (stays ? ' best' : ''); c.dataset.k = m.key;
+        const tag = m === g.best ? 'Melhor' : tagOf(m) ? 'Obra' : stays ? 'Fica' : mb(m.size);
+        c.setAttribute('aria-label', stays ? 'Fica: ' + tag : 'Vai para a lixeira, ' + mb(m.size)); c.innerHTML = `<span>${tag}</span>`;
+        c.onclick = () => m === g.best ? view(m, 'Fechar', 'alt', () => { })
+          : view(m, 'Esta é a melhor', 'keep', () => { g.list.forEach(x => delete S.best[x.key]); S.best[m.key] = 1; save(); redraw(); },
+            stays ? null : ['Manter esta também', () => { S.kept[m.key] = 1; save(); redraw(); }]);
+        s.querySelector('.strip').append(c); seen.observe(c);
+      });
+      end.before(s);
+    }); n += 25;
+  };
+  scr.more = more; more();
+  while (scr.keep && n < scr.keep) more(); scr.keep = 0;
+  new IntersectionObserver(es => { if (es[0].isIntersecting && n < gs.length) { more(); } scr.shown = n; }, { root: body, rootMargin: '900px' }).observe(end);
+  foot();
+  on(el, { back, go: () => { const l = outs(); if (!l.length) return; l.forEach(m => S.queue[m.key] = [m.name, m.size]); run('trash', l.map(m => m.key), l.map(m => m.key)); } });
+}
+
 /* ---------- navegacao ---------- */
 function go(s) { hist.push(scr); scr = s; draw(); }
 function back() { scr = hist.pop() || { name: 'home' }; draw(); maybeUpdate(); }
@@ -155,7 +304,7 @@ function draw() {
   const el = document.createElement('div');
   el.className = 'screen'; el.id = scr.name;
   $('#app').replaceChildren(el);
-  ({ home, deck, review, obra, trash, perm, erro, load })[scr.name](el);
+  ({ home, dup, deck, review, obra, trash, perm, erro, load })[scr.name](el);
 }
 function load(el) { el.innerHTML = '<div class="empty" style="margin:auto"><b>Lendo sua galeria</b>Suas fotos não saem do celular.</div>'; }
 function erro(el) {
@@ -170,7 +319,7 @@ function perm(el) {
 
 /* ---------- inicio ---------- */
 function home(el) {
-  const total = soma(media), q = queueList(), tr = trashList();
+  const total = soma(media), q = queueList(), tr = trashList(), gd = AN.done ? dupGroups() : [];
   const row = (id, nome, cor) => {
     const l = media.filter(m => inCat(m, id)), p = l.filter(pend);
     return `<button class="row" data-a="cat" data-v="${id}"><i class="sw" style="background:${cor}"></i><span class="m"><b>${nome}</b><small>${!l.length ? 'Nada aqui' : p.length ? num(p.length) + ' para ver' : 'Tudo visto'}</small></span><span class="r">${mb(soma(l))}</span></button>`;
@@ -180,6 +329,7 @@ function home(el) {
     <div class="bar" aria-hidden="true">${CATS.map(c => [c, soma(media.filter(m => m.cat === c[0]))]).filter(x => x[1]).map(([c, s]) => `<i style="flex:${s};background:${c[2]}"></i>`).join('')}</div></div>
     ${blocked ? '<div class="warn">Não consegui ler suas escolhas anteriores. Para não perder nada, o que você fizer agora não será salvo.</div>' : ''}
     ${Android.perm() === 'partial' ? '<div class="warn">O app só está vendo as fotos que você selecionou.<br><button data-a="ask">Permitir a galeria toda</button></div>' : ''}
+    <button class="row dupc" data-a="dup"><span class="m"><b>Fotos repetidas</b><small id="dupt">${dupText()}</small><span class="prog" id="dupp"${AN.done ? ' hidden' : ''}><i style="width:${pct()}%"></i></span></span><span class="r">${gd.length ? 'até ' + mb(soma(gd.flatMap(g => g.out))) : ''}</span></button>
     ${CATS.map(c => row(...c)).join('')}
     <h2>Atalhos</h2>${row('video', VIRT.video, '#E5532D')}${row('todas', VIRT.todas, '#14211F')}
     <h2>Obras e clientes<button data-a="nova">Adicionar</button></h2>
@@ -190,7 +340,7 @@ function home(el) {
     ${q.length ? `<div class="foot"><button class="btn del" data-a="rev">Revisar ${itens(q.length)} · ${mb(soma(q))}</button></div>` : ''}`;
   on(el, {
     cat: v => { go({ name: 'deck', cat: v, order: v === 'video' ? 'big' : 'new' }); },
-    obra: v => go({ name: 'obra', id: v }), rev: () => go({ name: 'review' }), trash: () => go({ name: 'trash' }),
+    obra: v => go({ name: 'obra', id: v }), dup: () => go({ name: 'dup' }), rev: () => go({ name: 'review' }), trash: () => go({ name: 'trash' }),
     ask: () => Android.askPerm(), upd: () => Android.checkNow(),
     nova: () => ask('Nova obra ou cliente', '', 'Adicionar', n => { addObra(n); draw(); })
   });
@@ -303,13 +453,13 @@ function grid(el, list, onTap) {
   more();
   new IntersectionObserver(es => { if (es[0].isIntersecting && n < list.length) more(); }, { root: el, rootMargin: '800px' }).observe(end);
 }
-function view(m, label, cls, act) {
+function view(m, label, cls, act, alt) {
   const L = $('#layer');
-  L.innerHTML = `<div class="screen" id="view">${head(m.name || 'Arquivo', `${dia(m.date)} · ${mb(m.size)}`)}<div class="stage"><div class="ph"></div></div><div class="foot"><button class="btn ${cls}" data-a="act">${label}</button></div></div>`;
+  L.innerHTML = `<div class="screen" id="view">${head(m.name || 'Arquivo', `${dia(m.date)} · ${mb(m.size)}`)}<div class="stage"><div class="ph"></div></div><div class="foot"><button class="btn ${cls}" data-a="act">${label}</button>${alt ? `<button class="btn alt" data-a="alt">${alt[0]}</button>` : ''}</div></div>`;
   photo(L.querySelector('.ph'), m);
-  on(L, { back: closeLayer, act() { closeLayer(); act(); } });
+  on(L, { back: closeLayer, act() { closeLayer(); act(); }, alt() { closeLayer(); alt[1](); } });
 }
-function redraw() { const b = $('.body'), y = b ? b.scrollTop : 0; draw(); if ($('.body')) $('.body').scrollTop = y; }
+function redraw() { if (scr.name === 'dup') scr.keep = scr.shown; const b = $('.body'), y = b ? b.scrollTop : 0; draw(); if ($('.body')) $('.body').scrollTop = y; }
 
 function review(el) {
   const l = queueList().sort(ORD.big);
@@ -356,14 +506,14 @@ function trash(el) {
 
 /* ---------- operacoes no Android ---------- */
 let job = null;
-function run(op, keys) {
+function run(op, keys, temp) { // temp: marcadas so para esta operacao; se voce recusar, saem da fila
   if (job || !keys.length) return;
   if (op === 'trash') {
     // Ultima trava: so segue o que esta marcado, existe e nao e de obra.
     keys = keys.filter(k => { const m = byKey.get(k); return m && queued(m) && !tagOf(m); });
     if (!keys.length) return;
   }
-  job = { op, keys, done: 0, cur: [] }; step();
+  job = { op, keys, done: 0, cur: [], temp }; step();
 }
 function step() {
   job.cur = job.keys.slice(job.done, job.done + BATCH);
@@ -383,6 +533,7 @@ function onMediaResult(ok, err) {
     save();
     if (j.done < j.keys.length) return step();
   } else if (j.op === 'trash') j.cur.forEach(k => delete S.log[k]);
+  if (j.temp) j.temp.forEach(k => delete S.queue[k]);
   job = null; save();
   const feito = { trash: 'na lixeira', restore: 'de volta na galeria', delete: 'apagados de vez' }[j.op];
   if (j.done) toast(`${itens(j.done)} ${j.op === 'delete' && j.done === 1 ? 'apagado de vez' : feito}.${ok ? '' : ' O restante não foi alterado.'}`);
@@ -429,7 +580,7 @@ function onAppResume() {
   if (job) return;
   if (Android.perm() === 'none') { if (scr.name !== 'perm') { scr = { name: 'perm' }; draw(); } return; }
   if (scr.name === 'perm') { scr = { name: 'load' }; draw(); scan(); }
-  else if (scr.name === 'home' && !$('#layer').firstChild) scan();
+  else if ((scr.name === 'home' || scr.name === 'dup') && !$('#layer').firstChild) scan();
 }
 loadState();
 if (S.ver !== VER.versao) { if (S.ver && VER.novidades) toast('Atualizado para a versão ' + VER.versao + '. ' + VER.novidades); S.ver = VER.versao; save(); }

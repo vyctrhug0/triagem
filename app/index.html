@@ -75,6 +75,18 @@ h2 button{color:var(--keep);padding:10px 0 10px 16px;font-size:15px}
 .cell{aspect-ratio:1;background:#CBD5D2;position:relative;overflow:hidden}
 .cell img{width:100%;height:100%;object-fit:cover;display:block}
 .cell span{position:absolute;right:4px;bottom:4px;background:rgba(11,20,18,.78);color:#fff;font-size:12px;padding:1px 6px;border-radius:6px}
+.prog{display:block;height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:8px}
+.prog i{display:block;height:100%;background:var(--keep)}
+.empty .prog{margin:20px 40px 0}
+.dupc{min-height:84px;border-bottom:10px solid var(--paper)}.dupc b{font-size:18px}.dupc .r{color:var(--keep)}
+.grp{background:var(--card);padding:6px 0 14px;margin-bottom:10px}
+.gh{display:flex;justify-content:space-between;align-items:center;padding:6px 16px 8px}.gh b{display:block;font-weight:600}.gh small{color:var(--mute);font-size:14px}
+.gh button{color:var(--mute);font-size:14px;font-weight:600;min-height:44px;padding-left:16px}
+.strip{display:flex;gap:6px;overflow-x:auto;padding:0 16px}
+.strip .cell{width:112px;height:140px;aspect-ratio:auto;flex:none;border-radius:8px}
+.strip .best{box-shadow:0 0 0 4px var(--keep) inset}.strip .best::after{content:'';position:absolute;inset:0;border:4px solid var(--keep);border-radius:8px}
+.strip .best span{background:var(--keep);z-index:1;right:8px;bottom:8px}
+.grp.off .strip{opacity:.35}.grp.off .gh button{color:var(--keep)}
 /* camadas */
 .veil{position:absolute;inset:0;background:rgba(8,15,13,.6);display:flex;flex-direction:column;justify-content:flex-end;z-index:5}
 .sheet{background:var(--card);border-radius:20px 20px 0 0;padding:20px;max-height:80%;display:flex;flex-direction:column}
@@ -95,6 +107,7 @@ input[type=text]{flex:1;min-width:0;width:100%;min-height:52px;border:1.5px soli
 <div id="app"></div>
 <div id="layer"></div>
 <div id="toast" role="status" hidden></div>
+<script src="similar.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

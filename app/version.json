@@ -1,9 +1,10 @@
 {
- "versao": 3,
+ "versao": 4,
  "minNativo": 2,
- "novidades": "A atualização automática está funcionando.",
+ "novidades": "Novidade: Fotos repetidas, que encontra fotos parecidas e deixa só a melhor.",
  "arquivos": {
-  "app.js": "6dcf876a8a1ed6bf2763bc02cbfde8537dfae500e061c14fe5ecb455addac0e5",
-  "index.html": "82bf294040f5faaa29428e367790b23d55daeab0a6caaaf0b12baf62db361590"
+  "app.js": "c12272c9fb053fd2b53908ba38371f191e9df179dca0f37a94c24100a4442309",
+  "index.html": "a823244cdf455abb21c8302efeb7d43b408b5bed33f05adb0e2351f7d68aff53",
+  "similar.js": "9df1d034bdc3203177f03f6c9e838737cc2aad6e8b65de6d63b9e9a4a33eba95"
  }
 }
