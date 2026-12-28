@@ -557,8 +557,19 @@ function ask(t, v, b, fn) {
 
 /* ---------- atualizacao ---------- */
 const VER = JSON.parse(Android.version());
-let novo = false, semApk = false;
+let novo = false, semApk = false, avisado = false;
+/* APKs ate a versao 2 perdem o aviso quando o download termina antes desta tela abrir.
+   Reabrir a interface resolve, pois o app sempre abre a versao baixada mais recente. */
+function recarregar(pedido) {
+  if (job || blocked || (!pedido && (scr.name !== 'home' || $('#layer').firstChild || Date.now() - (S.reAt || 0) < 36e5))) return false;
+  S.reAt = Date.now(); if (pedido) S.pediu = 1;
+  if (!flush()) return false;
+  Android.applyUpdate(); return true;
+}
+setTimeout(() => { if (!avisado) recarregar(false); }, 30000);
 function onUpdate(v, pedido, err) {
+  avisado = true;
+  if (pedido && v === 0 && !err && recarregar(true)) return;
   if (v > 0) novo = true;
   if (v < 0) { semApk = true; if (scr.name === 'home' && !$('#layer').firstChild) redraw(); }
   if (pedido) toast(err ? 'Não consegui verificar agora. Confira a internet e tente de novo.' : v > 0 ? 'Atualizando…' : v < 0 ? 'Esta novidade precisa de um APK novo.' : 'Você já está na versão mais recente.');
@@ -583,5 +594,6 @@ function onAppResume() {
   else if ((scr.name === 'home' || scr.name === 'dup') && !$('#layer').firstChild) scan();
 }
 loadState();
-if (S.ver !== VER.versao) { if (S.ver && VER.novidades) toast('Atualizado para a versão ' + VER.versao + '. ' + VER.novidades); S.ver = VER.versao; save(); }
+if (S.ver !== VER.versao) { if (S.ver && VER.novidades) toast('Atualizado para a versão ' + VER.versao + '. ' + VER.novidades); S.ver = VER.versao; delete S.pediu; save(); }
+if (S.pediu) { delete S.pediu; save(); toast('Você já está na versão mais recente (' + VER.versao + ').'); }
 if (Android.perm() === 'none') { scr = { name: 'perm' }; draw(); Android.ready(); } else { draw(); scan(); }

@@ -54,8 +54,9 @@ public class MainActivity extends Activity {
     private Updater updater;
     private final Handler handler = new Handler();
     private final ExecutorService net = Executors.newSingleThreadExecutor();
-    private int running;
+    private volatile int running;
     private boolean ready, visible;
+    private int pending; // versao baixada antes de a tela estar pronta para receber o aviso
     private long lastCheck;
     private final ExecutorService thumbs = Executors.newFixedThreadPool(3);
     private final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -131,10 +132,20 @@ public class MainActivity extends Activity {
                 String err = "";
                 try {
                     v = updater.check();
+                    // Ja baixada antes, mas a tela aberta ainda e a antiga.
+                    if (v == 0 && updater.current() > running) v = updater.current();
                 } catch (Throwable t) {
                     err = message(t);
                 }
-                js("window.onUpdate&&onUpdate(" + v + "," + asked + "," + JSONObject.quote(err) + ")");
+                final int found = v;
+                final String error = err;
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (ready) js("onUpdate(" + found + "," + asked + "," + JSONObject.quote(error) + ")");
+                        else pending = found;
+                    }
+                });
             }
         });
     }
@@ -368,6 +379,8 @@ public class MainActivity extends Activity {
                 @Override
                 public void run() {
                     ready = true;
+                    if (pending != 0) js("onUpdate(" + pending + ",false,'')");
+                    pending = 0;
                 }
             });
         }

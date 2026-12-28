@@ -56,6 +56,8 @@ async def main():
         await pg.wait_for_timeout(400); await pg.reload(); await w(); ok('escolhas persistem', await ev("S.obras.length==1&&!!S.tags.i3"))
         await pg.click('[data-v=zap]'); await w(); await ev("onUpdate(3,false,'')"); await w(); ok('atualizacao espera a triagem acabar', await ev("scr.name=='deck'&&VER.versao==2"))
         await ev("onBack()"); await w(); await w(); ok('atualiza no inicio e mantem escolhas', await ev("VER.versao==3&&!!S.tags.i3&&!$('#toast').hidden&&__ready==1")); await shot('update')
+        n=await ev("(onUpdate(0,true,''),1)"); await w(); await w(); ok('procurar atualizacao sempre reabre a mais recente', await ev("!avisado&&!$('#toast').hidden&&$('#toast').textContent.includes('mais recente')&&!!S.tags.i3"))
+        ok('sem repetir sozinho dentro de 1 hora', await ev("recarregar(false)===false"))
         await pg.click('[data-v=video]'); await w(); await shot('video'); await pg.click('.acts .k'); await w(); ok('nome malicioso inofensivo', not await ev("window.XSS"))
         await ev("onBack();onBack()"); await pg.click('[data-a=obra]'); await w(); await pg.click('[data-a=rm]'); await w(); await pg.click('.sheet .del'); await w(); ok('remover obra', await ev("S.obras.length==0&&__G().length>0"))
         await ev("Android.load=()=>'{quebrado';novo=false;blocked=false;loadState();var n=0;Android.save=()=>{n++;return true};flush()"); ok('estado corrompido nao e sobrescrito', await ev("blocked&&n==0"))
