@@ -88,5 +88,27 @@ const Sim = (() => {
     tiles.sort((a, b) => b - a); const t = tiles.slice(0, 16);
     return [Math.log(1 + t.reduce((a, b) => a + b, 0) / t.length), clip / g.length];
   }
-  return { V, load, feature, parse, near, same, fine, match, quality, ham, color, NEAR: .7, SAME: .97 };
+  /* 0 normal, 1 borrada, 2 escura, 3 estourada. So acusa quando nem a parte mais nitida da foto tem detalhe
+     fino, entao fundo desfocado de proposito nao conta. */
+  function defect(img) {
+    const k = Math.min(1, 720 / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.max(24, Math.round(img.naturalWidth * k)), h = Math.max(24, Math.round(img.naturalHeight * k));
+    const g = gray(pixels(img, w, h)), s = Float32Array.from(g).sort();
+    if (s[Math.floor(s.length * .95)] < 40) return 2;
+    if (s[Math.floor(s.length * .3)] >= 250) return isDoc(img) ? 0 : 3;
+    const T = 8, all = [], dir = [], off = [1, w, w + 1, w - 1];
+    for (let ty = 0; ty < T; ty++) for (let tx = 0; tx < T; tx++) {
+      const x0 = Math.max(1, Math.floor(tx * w / T)), x1 = Math.min(w - 1, Math.floor((tx + 1) * w / T)), y0 = Math.max(1, Math.floor(ty * h / T)), y1 = Math.min(h - 1, Math.floor((ty + 1) * h / T));
+      const L = [0, 0, 0, 0], G = [0, 0, 0, 0]; let n = 0;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+        const i = y * w + x, c = 2 * g[i]; n++;
+        for (let d = 0; d < 4; d++) { const o = off[d], a = g[i - o], b = g[i + o]; L[d] += (a + b - c) ** 2; G[d] += (b - a) ** 2 / 4; }
+      }
+      // Tremor apaga o detalhe em uma direcao so, por isso olha tambem a pior das quatro.
+      if ((G[0] + G[1]) / n > 6) { all.push((L[0] + L[1]) / (G[0] + G[1])); dir.push(Math.min(...L.map((l, d) => l / (G[d] + 1)))); }
+    }
+    if (all.length < 8) return 0; // pouca textura para julgar
+    const top = v => v.sort((a, b) => b - a)[Math.floor(v.length * .1)];
+    return top(all) < .6 || top(dir) < .7 ? 1 : 0;
+  }
+  return { V, load, isDoc, defect, feature, parse, near, same, fine, match, quality, ham, color, NEAR: .7, SAME: .97 };
 })();

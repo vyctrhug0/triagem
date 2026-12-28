@@ -1,10 +1,11 @@
 {
- "versao": 5,
+ "versao": 6,
  "minNativo": 2,
- "novidades": "Correção: atualizações que ficavam baixadas sem aparecer. Inclui Fotos repetidas, que deixa só a melhor.",
+ "novidades": "Novidades: Fotos ruins, Separar por visita e álbum da obra na galeria.",
  "arquivos": {
-  "app.js": "6687ae5b95f751ea32c4041d96549a9de243beb20388c49e6be0733cd7659545",
-  "index.html": "a823244cdf455abb21c8302efeb7d43b408b5bed33f05adb0e2351f7d68aff53",
-  "similar.js": "9df1d034bdc3203177f03f6c9e838737cc2aad6e8b65de6d63b9e9a4a33eba95"
+  "app.js": "e5bd66e88db285b1ca8058e4d4059412d56edc36519dcb3ea4209086f61c2858",
+  "extra.js": "bfd0a6bac32f6cdec268afe997d9e43b322e25c1bb0d1ee94016f0dcefaa33a7",
+  "index.html": "4878b260a8c943796a72a4133d3755fa6650921bf1700dd2a778a293ac2957c9",
+  "similar.js": "39f893db4d072930f3998bfc909dc5fd2d829eaec8326055ec1bfe694ea5f4bd"
  }
 }

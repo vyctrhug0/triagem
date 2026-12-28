@@ -23,6 +23,12 @@ Mudanças em `src/`, `res/` ou `AndroidManifest.xml` exigem um APK novo: aumente
 - **Melhor foto:** nitidez, luz e tamanho do arquivo. Fotos de obras ou marcadas como "manter" nunca são apagadas.
 - Ao mudar o cálculo, aumente `V` para refazer a análise.
 
+## Fotos ruins, visitas e álbuns (`app/extra.js`)
+
+- **Fotos ruins:** `Sim.defect` acusa só quando nem a parte mais nítida tem detalhe fino. Pega bem foto fora de foco; tremor, só o forte (cerca de 1 em 4 nos testes).
+- **Visitas:** fotos do mesmo dia com menos de 90 minutos entre uma e outra.
+- **Álbum:** move os arquivos para `Pictures/Obras/<obra>/`, menos os do WhatsApp.
+
 ## Segurança
 
 - A interface tem a rede bloqueada. Só `Updater.java` acessa a internet, e apenas para baixar deste repositório.
